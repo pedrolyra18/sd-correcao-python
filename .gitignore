@@ -1,0 +1,5 @@
+.estado/
+*.pem
+carga/saida/
+__pycache__/
+*.pyc
