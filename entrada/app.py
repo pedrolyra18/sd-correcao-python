@@ -1,12 +1,3 @@
-"""Servico de ENTRADA (REST).
-
-Responsabilidades (e dados proprios):
-  * valida e recebe submissoes e exercicios;
-  * idempotencia via cabecalho Idempotency-Key (PutItem condicional);
-  * dono da tabela `submissoes` (metadados + status + projecao do resultado);
-  * enfileira o trabalho no SQS e consome a fila de EVENTOS de conclusao;
-  * expoe status/resultado, ranking da turma e /saude.
-"""
 import hashlib
 import json
 import logging
@@ -38,28 +29,25 @@ INSTANCIA = socket.gethostname()
 
 MAX_CODIGO = 64 * 1024
 ID_RE = re.compile(r"[a-z0-9_-]{1,40}")
-NS = uuid.UUID("6f1c2c1e-0d4a-4a52-9a53-5a1d5c3b7e10")  # namespace do uuid5
+NS = uuid.UUID("6f1c2c1e-0d4a-4a52-9a53-5a1d5c3b7e10")
 
-# Timeouts curtos e sem retry interno: o retry e feito em resiliencia.com_retry
 CFG_CURTO = Config(connect_timeout=2, read_timeout=5,
                    retries={"mode": "standard", "total_max_attempts": 1})
 CFG_LONGO = Config(connect_timeout=2, read_timeout=30,
                    retries={"mode": "standard", "total_max_attempts": 1})
 s3 = boto3.client("s3", config=CFG_CURTO)
 sqs = boto3.client("sqs", config=CFG_CURTO)
-sqs_longo = boto3.client("sqs", config=CFG_LONGO)  # long polling da fila de eventos
+sqs_longo = boto3.client("sqs", config=CFG_LONGO)
 tabela = boto3.resource("dynamodb", config=CFG_CURTO).Table(TAB_SUB)
 
 app = Flask(__name__)
 
 
-# ----------------------------------------------------------------- utilidades
 def agora():
     return int(time.time() * 1000)
 
 
 def limpar(o):
-    """Decimal (DynamoDB) -> int/float serializavel."""
     if isinstance(o, Decimal):
         return int(o) if o == o.to_integral_value() else float(o)
     if isinstance(o, dict):
@@ -74,7 +62,6 @@ def erro(codigo, msg):
 
 
 def publico(item):
-    """Remove campos internos e calcula a nota (0-10)."""
     it = limpar(dict(item))
     for k in ("hash", "s3_codigo"):
         it.pop(k, None)
@@ -94,13 +81,11 @@ def exercicio_existe(ex):
 
 
 def buscar(sid):
-    # ConsistentRead=True: status de UMA submissao sempre vem do primario
     return com_retry(tabela.get_item, Key={"submissao_id": sid},
                      ConsistentRead=True).get("Item")
 
 
 def enfileirar(item):
-    """Envia ao SQS (at-least-once; o trabalhador deduplica) e marca ENFILEIRADA."""
     corpo = {"submissao_id": item["submissao_id"],
              "exercicio_id": item["exercicio_id"],
              "s3_codigo": item["s3_codigo"], "enviado_em": agora()}
@@ -110,7 +95,7 @@ def enfileirar(item):
             tabela.update_item,
             Key={"submissao_id": item["submissao_id"]},
             UpdateExpression="SET #s = :e, enfileirado_em = :t",
-            ConditionExpression="#s = :r",   # nunca regride CORRIGIDA -> ENFILEIRADA
+            ConditionExpression="#s = :r",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":e": "ENFILEIRADA", ":r": "RECEBIDA", ":t": agora()})
     except ClientError as e:
@@ -120,22 +105,20 @@ def enfileirar(item):
 
 
 def reenvio(existente, h):
-    """Mesma Idempotency-Key: devolve o pedido original (nunca cria outro)."""
     if existente.get("hash") != h:
         return erro(409, "Idempotency-Key ja usada com conteudo diferente")
-    if existente.get("status") == "RECEBIDA":  # caiu antes de enfileirar: completa
+    if existente.get("status") == "RECEBIDA":
         enfileirar(existente)
         existente = buscar(existente["submissao_id"]) or existente
     return jsonify(publico(existente)), 200
 
 
-# ------------------------------------------------------------------ endpoints
 @app.get("/saude")
 def saude():
     if request.args.get("profundo"):
         try:
             tabela.load()
-        except Exception as e:  # noqa
+        except Exception as e:
             return jsonify(status="degradado", erro=str(e)), 503
     return jsonify(status="ok", servico="entrada", instancia=INSTANCIA)
 
@@ -180,30 +163,30 @@ def enviar():
     if len(codigo.encode("utf-8")) > MAX_CODIGO:
         return erro(413, "codigo maior que 64 KB")
     try:
-        compile(codigo, "<aluno>", "exec")   # so compila, NUNCA executa
+        compile(codigo, "<aluno>", "exec")
     except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
         return erro(422, f"codigo Python invalido: {e}")
     if not exercicio_existe(ex):
         return erro(404, "exercicio inexistente")
 
-    sid = str(uuid.uuid5(NS, chave))        # id deterministico a partir da chave
+    sid = str(uuid.uuid5(NS, chave))
     h = hashlib.sha256(f"{aluno}|{ex}|{codigo}".encode()).hexdigest()
 
     existente = buscar(sid)
     if existente:
         return reenvio(existente, h)
 
-    s3_codigo = f"submissoes/{sid}.py"      # chave deterministica => PUT idempotente
+    s3_codigo = f"submissoes/{sid}.py"
     com_retry(s3.put_object, Bucket=BUCKET, Key=s3_codigo, Body=codigo.encode())
     item = {"submissao_id": sid, "chave_idempotencia": chave, "aluno": aluno,
             "exercicio_id": ex, "status": "RECEBIDA", "criado_em": agora(),
             "hash": h, "s3_codigo": s3_codigo}
     try:
         com_retry(tabela.put_item, Item=item,
-                  ConditionExpression=Attr("submissao_id").not_exists())  # "UNIQUE"
+                  ConditionExpression=Attr("submissao_id").not_exists())
     except ClientError as e:
         if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            return reenvio(buscar(sid), h)   # corrida entre duas instancias
+            return reenvio(buscar(sid), h)
         raise
     enfileirar(item)
     resp = jsonify(publico(buscar(sid) or item))
@@ -222,11 +205,6 @@ def consultar(sid):
 
 @app.get("/ranking")
 def ranking():
-    """Ranking da turma: melhor nota de cada aluno por exercicio, somada/mediada.
-
-    Leitura DERIVADA e eventualmente consistente (Scan sem ConsistentRead).
-    Com ?forte=1 usa leitura fortemente consistente (custa 2x em RCU).
-    """
     ex = request.args.get("exercicio")
     forte = request.args.get("forte") == "1"
     filtro = Attr("status").eq("CORRIGIDA")
@@ -242,7 +220,7 @@ def ranking():
         chave = r.get("LastEvaluatedKey")
         if not chave:
             break
-    melhor = {}   # (aluno, exercicio) -> melhor nota
+    melhor = {}
     for it in map(limpar, itens):
         nota = it["acertos"] / it["total"] * 10 if it.get("total") else 0
         k = (it["aluno"], it["exercicio_id"])
@@ -259,9 +237,7 @@ def ranking():
                    gerado_em=agora(), ranking=linhas)
 
 
-# ------------------------------------------- consumidor de eventos (resultado)
 def aplicar_evento(ev):
-    """Projeta o resultado do trabalhador na tabela `submissoes` (idempotente)."""
     try:
         com_retry(
             tabela.update_item,
@@ -269,7 +245,7 @@ def aplicar_evento(ev):
             UpdateExpression=("SET #s = :c, acertos = :a, #tot = :t, casos = :cs, "
                               "tempo_ms = :tm, worker_id = :w, concluido_ms = :cm"),
             ConditionExpression="attribute_exists(submissao_id)",
-            ExpressionAttributeNames={"#s": "status", "#tot": "total"},   # "total" e palavra reservada
+            ExpressionAttributeNames={"#s": "status", "#tot": "total"},
             ExpressionAttributeValues={
                 ":c": "CORRIGIDA", ":a": int(ev["acertos"]), ":t": int(ev["total"]),
                 ":cs": ev["casos"], ":tm": int(ev["tempo_ms"]),
@@ -289,10 +265,9 @@ def consumir_eventos():
                           MaxNumberOfMessages=10, WaitTimeSeconds=10)
             for m in r.get("Messages", []):
                 aplicar_evento(json.loads(m["Body"]))
-                # so apaga o evento depois de gravar a projecao
                 com_retry(sqs.delete_message, QueueUrl=FILA_EVENTOS,
                           ReceiptHandle=m["ReceiptHandle"])
-        except Exception:  # noqa - o consumidor nunca pode morrer
+        except Exception:
             log.exception("erro no consumidor de eventos; tentando de novo em 2s")
             time.sleep(2)
 

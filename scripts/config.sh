@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Configuração comum (usar com `source`). NÃO contém segredos: só nomes de recursos.
-# As credenciais vêm do ambiente do Learner Lab (AWS CLI já configurado/CloudShell).
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export AWS_DEFAULT_REGION="us-east-1"
 export AWS_PAGER=""
@@ -8,7 +6,7 @@ REGIAO="$AWS_DEFAULT_REGION"
 PROJ="sdp-g"
 AZ_A="us-east-1a"
 AZ_B="us-east-1b"
-PERFIL="LabInstanceProfile"                    # perfil de instância do Learner Lab (LabRole)
+PERFIL="LabInstanceProfile"
 TIPO_ENTRADA="${TIPO_ENTRADA:-t3.small}"
 TIPO_TRABALHO="${TIPO_TRABALHO:-t3.medium}"
 
@@ -30,14 +28,12 @@ mkdir -p "$ESTADO"
 
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 
-# IDs de instâncias do projeto nos estados dados (lista separada por vírgula)
 instancias() {
   aws ec2 describe-instances \
     --filters "Name=tag:Projeto,Values=$PROJ" "Name=instance-state-name,Values=$1" \
     --query 'Reservations[].Instances[].InstanceId' --output text
 }
 
-# ID da instância pelo nome (tag Name), em qualquer estado exceto terminada
 instancia_por_nome() {
   aws ec2 describe-instances \
     --filters "Name=tag:Name,Values=$1" "Name=instance-state-name,Values=pending,running,stopping,stopped" \

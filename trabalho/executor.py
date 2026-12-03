@@ -1,16 +1,3 @@
-"""Execucao isolada de programas de alunos (R2).
-
-Cada caso de teste roda em um SUBPROCESSO proprio do interpretador Python:
-  * `python -I -B` (modo isolado: ignora variaveis de ambiente e site do usuario);
-  * novo grupo de processos (start_session) para matar filhos em caso de timeout;
-  * usuario sem privilegios (`sandbox`) quando o trabalhador roda como root;
-    na instancia, o iptables bloqueia TODA saida de rede desse usuario
-    (inclusive o endpoint de metadados 169.254.169.254 => credenciais do LabRole);
-  * limites de CPU, memoria, tamanho de arquivo, processos e descritores;
-  * stdout/stderr vao para ARQUIVOS (nao pipes) com RLIMIT_FSIZE => print infinito
-    nao consome a memoria do trabalhador;
-  * timeout por caso (padrao do exercicio) com SIGKILL no grupo inteiro.
-"""
 import math
 import os
 import resource
@@ -29,7 +16,7 @@ MAX_LEITURA = 64 * 1024
 def _limites(timeout_s):
     cpu = int(math.ceil(timeout_s)) + 1
 
-    def aplicar():  # roda no filho, antes do exec
+    def aplicar():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         resource.setrlimit(resource.RLIMIT_AS, (MEM_MB << 20, MEM_MB << 20))
         resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
@@ -91,7 +78,6 @@ def rodar_caso(prog, base, entrada, esperado, timeout_s, usuario):
 
 
 def corrigir_programa(codigo, casos, timeout_s, usuario=None):
-    """Roda os N casos de UM programa (executado em um processo do pool)."""
     base = tempfile.mkdtemp(prefix="prog_")
     os.chmod(base, 0o755)
     prog = os.path.join(base, "programa.py")
@@ -103,8 +89,6 @@ def corrigir_programa(codigo, casos, timeout_s, usuario=None):
     try:
         for i, c in enumerate(casos, 1):
             if seguidos >= MAX_TIMEOUTS_SEGUIDOS:
-                # disjuntor: programa que estoura o tempo N vezes seguidas e
-                # provavelmente um loop infinito; nao gasta mais CPU da turma
                 r = {"status": "TIMEOUT", "ms": 0, "pulado": True}
             else:
                 r = rodar_caso(prog, base, c["entrada"], c["saida"], timeout_s, usuario)

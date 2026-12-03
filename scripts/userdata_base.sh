@@ -1,6 +1,4 @@
 
-# ---- Corpo do user-data (o deploy.sh antepõe as variáveis PAPEL, REGIAO, BUCKET, ...) ----
-# Executado como root no 1º boot. Sem segredos: o acesso AWS vem do LabInstanceProfile.
 set -euxo pipefail
 exec > >(tee /var/log/sdp-userdata.log) 2>&1
 
@@ -41,8 +39,6 @@ UNIT
   systemctl enable --now sdp-entrada
 else
   pip3 install -r /opt/sdp/trabalho/requirements.txt
-  # usuário sem privilégios que executa o código dos alunos + firewall sem saída de rede
-  # (bloqueia também o endpoint de metadados 169.254.169.254 => credenciais do LabRole)
   dnf install -y iptables-nft
   id sandbox >/dev/null 2>&1 || useradd -r -M -s /sbin/nologin sandbox
   cat > /usr/local/bin/sdp-sandbox-fw.sh <<'FW'

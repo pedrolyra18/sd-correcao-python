@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Cria (ou completa) TODA a infraestrutura. Idempotente: pode ser executado várias vezes.
-# Uso:  ./scripts/deploy.sh            (SSH_CIDR=x.x.x.x/32 ./scripts/deploy.sh  p/ forçar o IP)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
-# --- IP da equipe para o SSH (porta 22 NUNCA fica aberta ao mundo) -------------------------
 if [ -z "${SSH_CIDR:-}" ]; then
   IP="$(curl -s --max-time 5 https://checkip.amazonaws.com | tr -d '[:space:]' || true)"
   [ -n "$IP" ] || { echo "Não consegui descobrir seu IP. Use: SSH_CIDR=x.x.x.x/32 $0"; exit 1; }
@@ -12,7 +9,6 @@ if [ -z "${SSH_CIDR:-}" ]; then
 fi
 log "Conta $CONTA | região $REGIAO | SSH liberado só para $SSH_CIDR"
 
-# --- Rede: VPC padrão e uma sub-rede em cada AZ ---------------------------------------------
 VPC="$(aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)"
 sub_az() {
   aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC" "Name=availability-zone,Values=$1" \
@@ -21,8 +17,7 @@ sub_az() {
 SUB_A="$(sub_az "$AZ_A")"; SUB_B="$(sub_az "$AZ_B")"
 log "VPC $VPC | sub-rede A $SUB_A ($AZ_A) | sub-rede B $SUB_B ($AZ_B)"
 
-# --- Security Groups ------------------------------------------------------------------------
-criar_sg() { # nome descrição
+criar_sg() {
   local id
   id="$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$1" "Name=vpc-id,Values=$VPC" \
         --query 'SecurityGroups[0].GroupId' --output text)"
@@ -44,9 +39,8 @@ regra "$SG_ENT" --protocol tcp --port 22   --cidr "$SSH_CIDR"
 regra "$SG_TRB" --protocol tcp --port 22   --cidr "$SSH_CIDR"
 log "Security Groups: ALB=$SG_ALB ENTRADA=$SG_ENT TRABALHO=$SG_TRB"
 
-# --- S3 (código dos alunos, casos de teste e pacote do sistema) ----------------------------
 if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-  aws s3api create-bucket --bucket "$BUCKET" >/dev/null     # us-east-1: sem LocationConstraint
+  aws s3api create-bucket --bucket "$BUCKET" >/dev/null
   log "bucket $BUCKET criado"
 fi
 aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
@@ -55,7 +49,6 @@ tar -czf "$ESTADO/sdp.tar.gz" -C "$RAIZ" entrada trabalho
 aws s3 cp "$ESTADO/sdp.tar.gz" "s3://$BUCKET/codigo/sdp.tar.gz" --only-show-errors
 log "pacote de código enviado ao S3"
 
-# --- DynamoDB (gerenciado, replicado em 3 AZs) --------------------------------------------
 criar_tabela() {
   if aws dynamodb describe-table --table-name "$1" >/dev/null 2>&1; then log "tabela $1 já existe"; return; fi
   aws dynamodb create-table --table-name "$1" \
@@ -68,7 +61,6 @@ criar_tabela() {
 criar_tabela "$TAB_SUB"
 criar_tabela "$TAB_RES"
 
-# --- SQS: fila de jobs (com DLQ) e fila de eventos ------------------------------------------
 url_fila() { aws sqs get-queue-url --queue-name "$1" --query QueueUrl --output text 2>/dev/null || true; }
 DLQ_URL="$(url_fila "$FILA_DLQ")"
 [ -n "$DLQ_URL" ] || DLQ_URL="$(aws sqs create-queue --queue-name "$FILA_DLQ" \
@@ -86,17 +78,15 @@ FILA_EVENTOS_URL="$(url_fila "$FILA_EVENTOS")"
   --attributes "file://$ESTADO/attr-fila.json" --query QueueUrl --output text)"
 log "filas: jobs=$FILA_JOBS_URL eventos=$FILA_EVENTOS_URL"
 
-# --- Par de chaves SSH (a .pem fica só local e é ignorada pelo git) ------------------------
 if ! aws ec2 describe-key-pairs --key-names "$KEY_NAME" >/dev/null 2>&1; then
   aws ec2 create-key-pair --key-name "$KEY_NAME" --query KeyMaterial --output text > "$RAIZ/$KEY_NAME.pem"
   chmod 400 "$RAIZ/$KEY_NAME.pem"
   log "chave SSH criada: $KEY_NAME.pem (não commitar!)"
 fi
 
-# --- Instâncias: 2 de entrada e 2 de trabalho, uma em cada AZ -------------------------------
 AMI="$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
       --query Parameter.Value --output text)"
-gerar_userdata() { # papel
+gerar_userdata() {
   {
     echo '#!/bin/bash'
     echo "PAPEL=$1"; echo "REGIAO=$REGIAO"; echo "BUCKET=$BUCKET"
@@ -107,7 +97,7 @@ gerar_userdata() { # papel
 }
 gerar_userdata entrada; gerar_userdata trabalho
 
-lancar() { # papel nome sub-rede sg tipo  -> imprime o id
+lancar() {
   local id
   id="$(instancia_por_nome "$2")"
   if [ "$id" != "None" ]; then echo "$id"; return; fi
@@ -125,7 +115,6 @@ TRB_B="$(lancar trabalho "${PROJ}-trabalho-b" "$SUB_B" "$SG_TRB" "$TIPO_TRABALHO
 log "instâncias: entrada $ENT_A/$ENT_B | trabalho $TRB_A/$TRB_B"
 aws ec2 wait instance-running --instance-ids "$ENT_A" "$ENT_B" "$TRB_A" "$TRB_B"
 
-# --- ALB + Target Group com health check em /saude -----------------------------------------
 TG_ARN="$(aws elbv2 describe-target-groups --names "$TG_NOME" --query 'TargetGroups[0].TargetGroupArn' --output text 2>/dev/null || true)"
 if [ -z "$TG_ARN" ] || [ "$TG_ARN" = "None" ]; then
   TG_ARN="$(aws elbv2 create-target-group --name "$TG_NOME" --protocol HTTP --port 8080 --vpc-id "$VPC" \
@@ -146,7 +135,6 @@ if [ -z "$ALB_ARN" ] || [ "$ALB_ARN" = "None" ]; then
 fi
 ALB_DNS="$(aws elbv2 describe-load-balancers --load-balancer-arns "$ALB_ARN" --query 'LoadBalancers[0].DNSName' --output text)"
 
-# --- Espera ficar saudável (o 1º boot instala pacotes: ~3-5 min) ---------------------------
 log "aguardando os alvos ficarem healthy no ALB (até 10 min)..."
 for i in $(seq 1 60); do
   SAUDE="$(aws elbv2 describe-target-health --target-group-arn "$TG_ARN" \

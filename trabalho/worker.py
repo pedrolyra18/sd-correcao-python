@@ -1,15 +1,3 @@
-"""Servico de TRABALHO (trabalhador de correcao).
-
-  * consome a fila SQS de jobs (varias instancias, em AZs diferentes);
-  * processa varios programas EM PARALELO (pool de processos) e cada caso de
-    teste em subprocesso isolado com timeout (ver executor.py);
-  * dono da tabela `resultados` (fonte da verdade de "ja corrigido");
-  * idempotencia: se ja CONCLUIDO, so republica o evento e descarta a duplicata;
-    gravacao final condicional => o primeiro resultado vence (nunca ha 2);
-  * a mensagem so e apagada DEPOIS de salvar o resultado e publicar o evento;
-  * heartbeat prorroga o VisibilityTimeout enquanto o programa roda; se a
-    instancia morrer, a mensagem reaparece e outro trabalhador a assume.
-"""
 import json
 import logging
 import os
@@ -71,7 +59,6 @@ def limpar(o):
 
 
 def descobrir_id():
-    """ID da instancia EC2 (IMDSv2); serve de worker_id nos logs e no resultado."""
     try:
         r = urllib.request.Request("http://169.254.169.254/latest/api/token", method="PUT",
                                    headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})
@@ -79,7 +66,7 @@ def descobrir_id():
         r = urllib.request.Request("http://169.254.169.254/latest/meta-data/instance-id",
                                    headers={"X-aws-ec2-metadata-token": tok})
         return urllib.request.urlopen(r, timeout=2).read().decode()
-    except Exception:  # noqa
+    except Exception:
         return socket.gethostname()
 
 
@@ -90,11 +77,10 @@ N_COND = "ConditionalCheckFailedException"
 class Trabalhador:
     def __init__(self):
         self.pool = ProcessPoolExecutor(max_workers=PROCS)
-        self.inflight = {}      # future -> info
+        self.inflight = {}
         self.ultimo_hb = time.monotonic()
         self.parar = False
 
-    # ------------------------------------------------------------- SQS
     def receber(self, n, espera):
         r = com_retry(sqs_longo.receive_message, QueueUrl=FILA_JOBS,
                       MaxNumberOfMessages=n, WaitTimeSeconds=espera,
@@ -111,7 +97,6 @@ class Trabalhador:
               "concluido_ms": inteiro(item["concluido_ms"])}
         com_retry(sqs.send_message, QueueUrl=FILA_EVENTOS, MessageBody=json.dumps(ev))
 
-    # ---------------------------------------------------------- fluxo
     def tratar(self, msg):
         corpo = json.loads(msg["Body"])
         sid = corpo["submissao_id"]
@@ -120,7 +105,7 @@ class Trabalhador:
         item = com_retry(tab.get_item, Key={"submissao_id": sid}, ConsistentRead=True).get("Item")
         if item and item.get("status") == "CONCLUIDO":
             log.info("%s ja corrigida: descartando duplicata (nao corrige em dobro)", sid)
-            self.publicar(item)      # garante que a entrada recebeu o evento
+            self.publicar(item)
             self.apagar(msg)
             return
         try:
@@ -132,7 +117,7 @@ class Trabalhador:
                 ExpressionAttributeValues={":e": "EM_EXECUCAO", ":c": "CONCLUIDO",
                                            ":w": WORKER_ID, ":i": agora(), ":um": 1})
         except ClientError as e:
-            if e.response["Error"]["Code"] == N_COND:   # concluida entre os dois passos
+            if e.response["Error"]["Code"] == N_COND:
                 self.apagar(msg)
                 return
             raise
@@ -151,10 +136,10 @@ class Trabalhador:
             res = fut.result()
         except BrokenProcessPool:
             log.error("pool quebrou ao corrigir %s; recriando (mensagem volta para a fila)", sid)
-            if getattr(self.pool, "_broken", True):   # recria uma unica vez
+            if getattr(self.pool, "_broken", True):
                 self.pool = ProcessPoolExecutor(max_workers=PROCS)
             return
-        except Exception:  # noqa
+        except Exception:
             log.exception("falha ao corrigir %s; mensagem volta para a fila", sid)
             return
         fim = agora()
@@ -164,7 +149,7 @@ class Trabalhador:
                 UpdateExpression=("SET #s = :c, acertos = :a, #tot = :t, casos = :cs, "
                                   "tempo_ms = :tm, concluido_ms = :f, worker_id = :w"),
                 ConditionExpression="attribute_not_exists(#s) OR #s <> :c",
-                ExpressionAttributeNames={"#s": "status", "#tot": "total"},   # "total" e palavra reservada
+                ExpressionAttributeNames={"#s": "status", "#tot": "total"},
                 ExpressionAttributeValues={
                     ":c": "CONCLUIDO", ":a": res["acertos"], ":t": res["total"],
                     ":cs": res["casos"], ":tm": res["tempo_ms"], ":f": fim, ":w": WORKER_ID})
@@ -179,8 +164,8 @@ class Trabalhador:
             item = com_retry(tab.get_item, Key={"submissao_id": sid},
                              ConsistentRead=True)["Item"]
             log.warning("%s: outro trabalhador concluiu antes; mantendo o 1o resultado", sid)
-        self.publicar(item)          # 1) resultado salvo  2) evento publicado
-        self.apagar(info["msg"])     # 3) so entao apaga a mensagem
+        self.publicar(item)
+        self.apagar(info["msg"])
 
     def heartbeat(self):
         if time.monotonic() - self.ultimo_hb < HEARTBEAT_S:
@@ -194,15 +179,15 @@ class Trabalhador:
                 com_retry(sqs.change_message_visibility, QueueUrl=FILA_JOBS,
                           ReceiptHandle=info["msg"]["ReceiptHandle"],
                           VisibilityTimeout=VISIBILITY_S, tentativas=2)
-            except Exception as e:  # noqa
+            except Exception as e:
                 log.warning("heartbeat falhou para %s: %s", info["sid"], e)
 
     def executar(self):
         log.info("iniciado worker_id=%s processos=%d visibilidade=%ds sandbox=%s",
                  WORKER_ID, PROCS, VISIBILITY_S, SANDBOX_USER)
-        try:   # parada graciosa (systemctl stop): termina o que está em execução
+        try:
             signal.signal(signal.SIGTERM, lambda *_: setattr(self, "parar", True))
-        except ValueError:   # fora da thread principal (testes)
+        except ValueError:
             pass
         while not (self.parar and not self.inflight):
             try:
@@ -211,7 +196,7 @@ class Trabalhador:
                     for m in self.receber(min(livres, 10), 1 if self.inflight else 10):
                         try:
                             self.tratar(m)
-                        except Exception:  # noqa
+                        except Exception:
                             log.exception("erro ao tratar mensagem; ela voltara a fila")
                 if self.inflight:
                     feitos, _ = wait(list(self.inflight), timeout=0.5, return_when=FIRST_COMPLETED)
@@ -219,10 +204,10 @@ class Trabalhador:
                         info = self.inflight.pop(f)
                         try:
                             self.finalizar(f, info)
-                        except Exception:  # noqa
+                        except Exception:
                             log.exception("erro ao finalizar %s; mensagem voltara a fila", info["sid"])
                     self.heartbeat()
-            except Exception:  # noqa
+            except Exception:
                 log.exception("erro no loop principal")
                 time.sleep(2)
         log.info("encerrado")
@@ -233,6 +218,6 @@ if __name__ == "__main__":
         import pwd
         try:
             pwd.getpwnam(SANDBOX_USER)
-        except KeyError:   # falha cedo: nunca executar codigo de aluno como root
+        except KeyError:
             raise SystemExit(f"usuario '{SANDBOX_USER}' nao existe; abortando por seguranca")
     Trabalhador().executar()

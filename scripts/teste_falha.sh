@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Teste de falha (R5): submissão > 30 s; derruba a instância que a está executando;
-# mede o tempo até o resultado aparecer e prova que não houve perda nem duplicidade.
-# Pré-requisito: 2 trabalhadores ativos e ambiente implantado.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$ESTADO/ambiente.env"

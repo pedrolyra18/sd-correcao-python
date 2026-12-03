@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Usado na medição do R2:  ./scripts/escala_trabalhadores.sh 1   (só trabalho-a)
-#                          ./scripts/escala_trabalhadores.sh 2   (trabalho-a e trabalho-b)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 N="${1:?uso: $0 1|2}"

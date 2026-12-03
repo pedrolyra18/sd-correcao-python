@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Publica uma nova versão do código nas instâncias já criadas (via SSH, restrito ao IP da equipe).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 tar -czf "$ESTADO/sdp.tar.gz" -C "$RAIZ" entrada trabalho

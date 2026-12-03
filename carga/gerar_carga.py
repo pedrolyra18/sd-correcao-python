@@ -1,17 +1,3 @@
-#!/usr/bin/env python3
-"""Gerador de carga de teste: 50 programas Python x 10 casos de teste.
-
-Comandos:
-  gerar        grava os 50 programas e os 5 exercicios em carga/saida/ (inspecao)
-  executar     cria os exercicios, envia os 50 programas, aguarda a correcao e
-               imprime tempo total, notas e distribuicao por trabalhador
-  demo-falha   cria 1 submissao lenta (10 casos x 3,5 s = ~35 s) para o teste de falha
-
-Os 50 programas = 5 exercicios x 10 variantes:
-  5 corretos (3 implementacoes + 2 variantes), 1 correto-lento (sleep 0,3 s/caso),
-  1 com bug (nota parcial), 1 loop infinito (TIMEOUT), 1 com erro de execucao,
-  1 que imprime constante.
-"""
 import argparse
 import json
 import os
@@ -22,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-# ------------------------------------------------------------------ exercicios
 def _casos(entradas, ref):
     return [{"entrada": e + "\n", "saida": str(ref(e)) + "\n"} for e in entradas]
 
@@ -90,7 +75,6 @@ CONSTANTE = "input()\nprint(0)\n"
 
 
 def montar_programas():
-    """Devolve lista de dicts {n, aluno, exercicio, categoria, codigo}."""
     progs, n = [], 0
     for ex, d in EXERCICIOS.items():
         c = d["corretos"]
@@ -109,9 +93,7 @@ def montar_programas():
     return progs
 
 
-# ------------------------------------------------------------------ HTTP (R3)
 def chamar(metodo, url, tentativas=4, **kw):
-    """timeout + retry com backoff 0.5*2**t; 5xx e erros de rede sao repetidos."""
     ultimo = None
     for t in range(tentativas):
         try:
@@ -139,7 +121,6 @@ def enviar(api, chave, aluno, ex, codigo):
     return r.status_code, r.json()["submissao_id"]
 
 
-# ------------------------------------------------------------------- comandos
 def cmd_gerar(args):
     saida = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saida")
     os.makedirs(os.path.join(saida, "programas"), exist_ok=True)
@@ -167,7 +148,6 @@ def cmd_executar(args):
     ids = {p["n"]: sid for p, (_, sid) in zip(progs, envios)}
     print(f"envio concluido em {time.time() - t0:.1f}s")
 
-    # idempotencia: reenviar a MESMA chave devolve o MESMO pedido (HTTP 200)
     for p in progs[:3]:
         cod, sid = enviar(api, f"carga-{run}-{p['n']:03d}", p["aluno"], p["exercicio"], p["codigo"])
         assert sid == ids[p["n"]] and cod == 200, "idempotencia violada!"
@@ -222,7 +202,7 @@ def cmd_demo_falha(args):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description="Gerador de carga: 50 programas x 10 casos")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("gerar").set_defaults(f=cmd_gerar)
     for nome, f in (("executar", cmd_executar), ("demo-falha", cmd_demo_falha)):
