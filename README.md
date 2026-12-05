@@ -95,7 +95,7 @@ corretamente, **não** corrige de novo). Preencha a tabela da Seção 8 do docum
 ```
 
 Envia uma submissão de ~35 s, descobre qual instância a está executando, **derruba essa instância**
-(`stop-instances --force`), mede o tempo até o resultado aparecer e mostra no DynamoDB
+(reboot imediato do kernel via `sysrq`, sem encerramento gracioso), mede o tempo até o resultado aparecer e mostra no DynamoDB
 `tentativas=2` e um único resultado. Acompanhe os logs em outra aba:
 `ssh -i sdp-g-key.pem ec2-user@<ip> 'sudo journalctl -u sdp-trabalho -f'`.
 

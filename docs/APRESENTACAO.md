@@ -70,7 +70,7 @@
 |---|---|---|
 | 0:00 | `./scripts/teste_falha.sh` | "Enviamos um programa que demora ~35 s (10 casos × 3,5 s) — maior que 30 s." |
 | 0:15 | (script mostra "em execução em i-0abc…") | "Descobrimos que o Trabalhador da instância `i-0abc` pegou o pedido." |
-| 0:25 | (script derruba a instância: `stop-instances --force`) e imprime o status ainda não corrigido | "Derrubamos essa instância sem aviso. O trabalho em andamento morreu junto." |
+| 0:25 | (script derruba a instância com reboot imediato do kernel) e imprime o status ainda não corrigido | "Derrubamos essa instância sem aviso. O trabalho em andamento morreu junto." |
 | 0:30–1:30 | Mostrar no console: instância *stopping*; alvo do ALB; SQS com mensagem *in flight* → volta *available* | "A mensagem estava invisível por 60 s. Sem *heartbeat*, ela volta à fila. **Nada foi perdido** porque só apagamos a mensagem depois de salvar o resultado." |
 | ~1:30–1:55 | O outro Trabalhador assume (log: "recebida … recebimentos=2") | "O Trabalhador da outra AZ pegou o pedido e refez do início." |
 | ~2:00 | Script imprime **"Tempo de recuperação: NN s"** e `tentativas=2` | "Recuperação medida: NN s (≈ 60 s de visibilidade + 35 s de execução, descontando o tempo já decorrido). Um **único** resultado, sem duplicar." |
@@ -124,7 +124,7 @@
 21. **O que acontece se o Trabalhador morrer no meio?** Sem *heartbeat*, o `VisibilityTimeout` (60 s) expira → mensagem reaparece → outro assume (`tentativas=2`) → um único resultado.
 22. **Por que o heartbeat?** Programas lentos passam de 60 s; sem estender o timeout, outro Trabalhador pegaria a mensagem enquanto o primeiro ainda roda. O heartbeat (a cada 20 s) mantém a mensagem invisível enquanto a instância está viva; se ela morre, o heartbeat para.
 23. **E se o Trabalhador salvar o resultado e morrer antes do `DeleteMessage`?** A mensagem volta, o outro vê `CONCLUIDO`, republica o evento e apaga. Sem dupla correção.
-24. **Como medir a recuperação?** `teste_falha.sh`: instante do `stop-instances` até `status=CORRIGIDA` na API. Esperado ≈ 75–95 s.
+24. **Como medir a recuperação?** `teste_falha.sh`: instante da queda até `status=CORRIGIDA` na API. Esperado ≈ 75–95 s.
 25. **Como reduzir esse tempo?** Diminuir `VisibilityTimeout` e `HEARTBEAT_S` (ex.: 30/10 s); custo: mais chamadas ao SQS e maior chance de duplicata (neutralizada pela idempotência).
 26. **E se uma Entrada cair?** ALB tira do ar após 2 *health checks* falhos (≈ 20 s); a outra atende; o cliente repete com a mesma chave.
 

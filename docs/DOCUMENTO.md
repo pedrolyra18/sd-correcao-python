@@ -98,7 +98,7 @@ Todos os clientes boto3 são criados com `connect_timeout=2 s`, `read_timeout=5 
 
 | O que falha | O que o usuário percebe | O que a arquitetura faz com o pedido | Como medir o tempo de recuperação |
 |---|---|---|---|
-| **Instância de Trabalho cai com pedido em andamento** | Status continua `ENFILEIRADA`/em correção por mais ~40–60 s; depois chega o resultado correto; nenhuma ação do usuário | Sem *heartbeat*, o `VisibilityTimeout` (60 s) expira e a mensagem reaparece; outro Trabalhador a recebe, vê `EM_EXECUCAO` (não `CONCLUIDO`), assume (`tentativas=2`) e refaz. Gravação condicional garante **1 só resultado**; a mensagem só é apagada após salvar | `scripts/teste_falha.sh`: cronometra de `stop-instances --force` até `status=CORRIGIDA`. Esperado ≈ (≤ 60 s de espera) + 35 s de execução ≈ 75–95 s |
+| **Instância de Trabalho cai com pedido em andamento** | Status continua `ENFILEIRADA`/em correção por mais ~40–60 s; depois chega o resultado correto; nenhuma ação do usuário | Sem *heartbeat*, o `VisibilityTimeout` (60 s) expira e a mensagem reaparece; outro Trabalhador a recebe, vê `EM_EXECUCAO` (não `CONCLUIDO`), assume (`tentativas=2`) e refaz. Gravação condicional garante **1 só resultado**; a mensagem só é apagada após salvar | `scripts/teste_falha.sh`: cronometra da queda abrupta (reboot imediato do kernel) até `status=CORRIGIDA`. Esperado ≈ (≤ 60 s de espera) + 35 s de execução ≈ 75–95 s |
 | **Trabalhador conclui, mas morre antes de apagar a mensagem** | Nenhum | Mensagem reaparece; outro Trabalhador vê `CONCLUIDO`, apenas republica o evento e apaga — **não corrige em dobro** | `tentativas` permanece 1 no item; logs: "ja corrigida: descartando duplicata" |
 | **Instância de Entrada cai** | No máximo alguns erros 5xx por ~20 s; retry do cliente (mesma `Idempotency-Key`) é atendido pela outra | ALB marca *unhealthy* após 2 falhas × 10 s e deixa de enviar tráfego; a outra Entrada segue. Consumidor de eventos continua na sobrevivente | Tempo entre a queda e o alvo `unhealthy` (`describe-target-health`); taxa de erro no gerador de carga |
 | **Queda de uma AZ inteira (1a)** | Capacidade reduzida à metade; sem perda de pedidos | `entrada-b` e `trabalho-b` (1b) continuam; ALB, SQS, DynamoDB e S3 são multi-AZ | Rodar `escala_trabalhadores.sh 1` e repetir a carga: tempo sobe (ver Seção 8), mas 50/50 corrigidos |
@@ -154,11 +154,14 @@ Base: 730 h/mês, `us-east-1`, sob demanda, Linux. Valores de tabela de preços 
 | Cenário | Tempo total (50 × 10) | Origem do número |
 |---|---:|---|
 | Referência medida no desenvolvimento: 4 processos em uma máquina de teste | 21,0 s | **medido** (executor local) |
-| 1 instância de Trabalho (`t3.medium`, 4 processos) | ≈ 25–35 s | **estimativa** — substituir pela medição do `TEMPO_TOTAL_S` |
-| 2 instâncias de Trabalho (1a + 1b) | ≈ 14–20 s | **estimativa** — substituir pela medição |
-| Ganho esperado | ≈ 1,7–1,9× | `tempo(1)/tempo(2)`; o limite é a CPU e os 5 programas com timeout |
+| 1 instância de Trabalho (`t3.medium`, 4 processos) | 25,5 s | **medido** no Learner Lab (`--run um`; 50/50 corrigidos, 50 pelo mesmo trabalhador) |
+| 2 instâncias de Trabalho (1a + 1b) | 16,8 s | **medido** (`--run dois`; 32 programas em um trabalhador e 18 no outro) |
+| 2 instâncias de Trabalho (1a + 1b), primeira rodada após o deploy | 14,4 s | **medido** (28 programas em um trabalhador e 22 no outro) |
+| Ganho | 1,52× (25,5 / 16,8) a 1,77× (25,5 / 14,4) | `tempo(1)/tempo(2)`; o limite é a CPU e os 5 programas com timeout, que levam ~6 s cada |
 
-> Preencher após executar `escala_trabalhadores.sh 1/2` + `gerar_carga.py executar`: **1 instância: ____ s · 2 instâncias: ____ s · ganho: ____ ×.**
+**Resultado: 1 instância: 25,5 s · 2 instâncias: 16,8 s · ganho: 1,52×** (14,4 s e 1,77× na rodada anterior com 2 instâncias). Nas três rodadas a validação por categoria deu OK (corretos e lentos 10/10; bug 5,2; loop infinito 0 com `TIMEOUT`; erro 0 com `ERRO_EXECUCAO`; constante 0,6), a idempotência foi confirmada e o ranking saiu correto.
+
+**Teste de falha (R5), primeira tentativa:** `scripts/teste_falha.sh` com submissão de ~35 s; `stop-instances --force` na instância que a executava (`i-074490941d913da03`) a ~9 s do início. O resultado chegou 28 s após o comando, concluído pela **própria** instância, com `tentativas=1` e 9/10 acertos. Ou seja, o encerramento foi gracioso (o trabalhador trata `SIGTERM` e termina o que está em execução), então esta rodada **não** comprova a reassunção por outro trabalhador. A repetição com queda abrupta está pendente: tempo de recuperação ____ s · `tentativas` ____ · trabalhador final ____.
 
 **Validação feita antes da entrega (local, AWS simulada com `moto`):** 50/50 programas corrigidos com 2 trabalhadores concorrentes em 18,3 s; reenvio com a mesma `Idempotency-Key` devolve o mesmo pedido (200); chave reutilizada com corpo diferente → 409; mensagem duplicada de pedido já concluído não gerou nova correção (`tentativas` continuou 1); fila vazia ao final e exatamente 50 itens em `resultados`.
 
