@@ -25,7 +25,7 @@ sleep 8
 log "3) DERRUBANDO $W (reboot imediato do kernel, sem encerramento gracioso)"
 IP="$(aws ec2 describe-instances --instance-ids "$W" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
 T_KILL="$(date +%s)"
-ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -i "$RAIZ/$KEY_NAME.pem" "ec2-user@$IP"   "sudo sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger'" || true
+timeout 15 ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o ServerAliveInterval=2 -o ServerAliveCountMax=1 -i "$RAIZ/$KEY_NAME.pem" "ec2-user@$IP"   "sudo sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger'" || true
 echo "   status logo após a queda: $(status "$SID")  (ainda não corrigida)"
 
 log "4) aguardando outro trabalhador assumir (a mensagem reaparece após o VisibilityTimeout de 60 s)"
