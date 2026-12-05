@@ -165,6 +165,8 @@ Base: 730 h/mês, `us-east-1`, sob demanda, Linux. Valores de tabela de preços 
 
 **Primeira tentativa (descartada como prova):** com `stop-instances --force` o encerramento foi gracioso: o trabalhador tratou `SIGTERM` e terminou o pedido na própria instância (28 s, `tentativas=1`). O caso que estava em execução no momento do desligamento (caso 3) foi morto pelo sinal e terminou como `ERRO_EXECUCAO`, daí os 9/10. Por isso o script passou a simular queda abrupta.
 
+**Queda de uma Entrada:** `scripts/teste_queda_entrada.sh` parou `entrada-a` (`stop-instances --force`) e consultou o ALB e o `/saude` a cada ~3 s. A instância saiu de rotação (estado `unused` no target group) em **25 s** (previsto ~20 s). Nas 52 consultas seguintes, o `/saude` respondeu **200** em todas, exceto duas: um **502** em +6 s e uma consulta sem resposta (timeout de 3 s) em +21 s, ambas antes de o ALB retirar o alvo. Depois disso o tráfego seguiu 100 % pela `entrada-b`, sem erro.
+
 **Validação feita antes da entrega (local, AWS simulada com `moto`):** 50/50 programas corrigidos com 2 trabalhadores concorrentes em 18,3 s; reenvio com a mesma `Idempotency-Key` devolve o mesmo pedido (200); chave reutilizada com corpo diferente → 409; mensagem duplicada de pedido já concluído não gerou nova correção (`tentativas` continuou 1); fila vazia ao final e exatamente 50 itens em `resultados`.
 
 ---
