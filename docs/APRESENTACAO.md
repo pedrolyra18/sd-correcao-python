@@ -36,7 +36,7 @@
 
 ### 2. Arquitetura — 2:00 · João Pedro Silva
 
-**Tela:** diagrama da Seção 1 do documento.
+**Tela:** diagrama da Seção 2 do documento.
 
 1. (0:00) "Padrão: **Entrada → fila SQS → Trabalhadores**." Dois serviços independentes, cada um dono dos seus dados: Entrada ↔ `submissoes`; Trabalho ↔ `resultados`.
 2. (0:30) Caminho do pedido: POST → S3 + DynamoDB + SQS → **202 imediato** → Trabalhador executa → evento → Entrada atualiza.
@@ -45,7 +45,7 @@
 
 ### 3. Comunicação — 2:00 · Pedro Lyra
 
-**Tela:** tabela da Seção 3 + `entrada/resiliencia.py` + terminal.
+**Tela:** tabela da Seção 4 + `entrada/resiliencia.py` + terminal.
 
 1. (0:00) "Toda chamada remota tem **timeout** (2 s conexão, 5 s leitura), **4 tentativas** e **backoff exponencial** `0,5·2^t` com jitter." Mostrar as 10 linhas de `com_retry`.
 2. (0:40) **Idempotência na entrada:** rodar duas vezes o mesmo `curl` com `Idempotency-Key: demo-0001` → 1ª `202`, 2ª `200` com o **mesmo `submissao_id`**. Explicar: `uuid5(chave)` + `PutItem` com `attribute_not_exists` (equivale a UNIQUE). Mesma chave com outro código → `409`.
@@ -54,7 +54,7 @@
 
 ### 4. Dados — 1:30 · Noam Geraldo
 
-**Tela:** tabela da Seção 4.
+**Tela:** tabela da Seção 5.
 
 1. (0:00) Dados em serviços gerenciados e replicados: **S3** (código/casos), **DynamoDB** (3 AZs) e **SQS**. Para cada dado declaramos dono, quem lê, cópia e frescor.
 2. (0:30) **Forte × eventual:** status de uma submissão = `ConsistentRead=True` (sempre atual). **Ranking = eventual** (derivado, ~1–2 s de atraso por causa do evento). Mostrar:

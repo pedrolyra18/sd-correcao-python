@@ -16,7 +16,7 @@ Cliente ──HTTP──► ALB ──► Entrada (2 inst., 1a/1b) ──► S3 
                      SQS eventos ◄────── resultado concluído (Entrada projeta em `submissoes`)
 ```
 
-Documentação completa (Seções 1–9): [`docs/DOCUMENTO.md`](docs/DOCUMENTO.md) ·
+Documentação completa (Seções 1–9 e PDF em `docs/DOCUMENTO.pdf`): [`docs/DOCUMENTO.md`](docs/DOCUMENTO.md) ·
 Roteiro de apresentação e arguição: [`docs/APRESENTACAO.md`](docs/APRESENTACAO.md)
 
 ## Estrutura
@@ -86,7 +86,7 @@ python3 carga/gerar_carga.py executar --api $API --run dois    # anote TEMPO_TOT
 ```
 
 Use `--run` diferente a cada rodada (muda as `Idempotency-Key`; com a mesma chave o sistema,
-corretamente, **não** corrige de novo). Preencha a tabela da Seção 8 do documento.
+corretamente, **não** corrige de novo). Preencha a medição da Seção 3 do documento.
 
 ## 4. Teste de falha (R5) — pedido > 30 s
 
