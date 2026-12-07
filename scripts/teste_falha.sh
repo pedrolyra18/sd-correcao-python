@@ -26,6 +26,8 @@ log "3) DERRUBANDO $W (reboot imediato do kernel, sem encerramento gracioso)"
 IP="$(aws ec2 describe-instances --instance-ids "$W" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
 T_KILL="$(date +%s)"
 timeout 15 ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o ServerAliveInterval=2 -o ServerAliveCountMax=1 -i "$RAIZ/$KEY_NAME.pem" "ec2-user@$IP"   "sudo sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger'" || true
+aws ec2 stop-instances --instance-ids "$W" --force >/dev/null || true
+log "   $W mantida parada para que o outro trabalhador assuma o pedido"
 echo "   status logo após a queda: $(status "$SID")  (ainda não corrigida)"
 
 log "4) aguardando outro trabalhador assumir (a mensagem reaparece após o VisibilityTimeout de 60 s)"
@@ -46,5 +48,7 @@ aws dynamodb get-item --table-name "$TAB_RES" --consistent-read \
   --key "{\"submissao_id\":{\"S\":\"$SID\"}}" \
   --query 'Item.{status:status.S,tentativas:tentativas.N,worker_final:worker_id.S}' --output table
 echo "Esperado: tentativas=2 (1 na instância derrubada + 1 na que assumiu), 1 único resultado salvo."
-log "5) aguardando $W voltar"
+log "5) religando $W"
+aws ec2 wait instance-stopped --instance-ids "$W"
+aws ec2 start-instances --instance-ids "$W" >/dev/null
 aws ec2 wait instance-status-ok --instance-ids "$W"
