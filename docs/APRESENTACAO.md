@@ -36,7 +36,7 @@
 
 ### 2. Arquitetura — 2:00 · João Pedro Silva
 
-**Tela:** diagrama da Seção 2 do documento.
+**Tela:** diagrama da Seção 2 do documento. Dizer que o desenho é simplificado: as duas Entradas são idênticas e as duas instâncias de Trabalho também, e todas acessam os mesmos S3, DynamoDB e SQS.
 
 1. (0:00) "Padrão: **Entrada → fila SQS → Trabalhadores**." Dois serviços independentes, cada um dono dos seus dados: Entrada ↔ `submissoes`; Trabalho ↔ `resultados`.
 2. (0:30) Caminho do pedido: POST → S3 + DynamoDB + SQS → **202 imediato** → Trabalhador executa → evento → Entrada atualiza.

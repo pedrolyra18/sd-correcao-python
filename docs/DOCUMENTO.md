@@ -20,7 +20,7 @@ O padrão escolhido é **serviço de entrada, fila e trabalhadores**, com consum
 
 ![Diagrama da arquitetura](diagrama.svg)
 
-<p class="fonte">Fonte: elaborada pelos autores (2026).</p>
+<p class="fonte">Fonte: elaborada pelos autores (2026). Nota: as duas Entradas são idênticas e as duas instâncias de Trabalho também; cada uma acessa os mesmos serviços (S3, DynamoDB e SQS). As setas aparecem uma única vez por simplicidade.</p>
 
 O fluxo de um pedido é o seguinte. O cliente envia `POST /submissoes` com o cabeçalho `Idempotency-Key`. A Entrada valida o pedido, grava o código no S3, grava o metadado no DynamoDB com escrita condicional, envia a mensagem ao SQS e responde 202. Um Trabalhador recebe a mensagem, registra a posse em `resultados`, executa os 10 casos, grava o resultado, publica o evento de conclusão e só então apaga a mensagem. A Entrada consome o evento e marca a submissão como `CORRIGIDA`.
 
