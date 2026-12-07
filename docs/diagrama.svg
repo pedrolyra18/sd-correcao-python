@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" font-family="Arial, Helvetica, sans-serif" font-size="12">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#222"/></marker>
+</defs>
+<rect x="1" y="1" width="758" height="398" fill="#fff" stroke="#999" stroke-dasharray="5 3"/>
+<text x="10" y="17" font-size="11" fill="#444">AWS us-east-1</text>
+
+<rect x="12" y="150" width="70" height="40" fill="#fff" stroke="#222"/>
+<text x="47" y="174" text-anchor="middle">Cliente</text>
+
+<rect x="112" y="150" width="82" height="40" fill="#eee" stroke="#222"/>
+<text x="153" y="168" text-anchor="middle">ALB</text>
+<text x="153" y="182" text-anchor="middle" font-size="10">1a + 1b · /saude</text>
+<line x1="82" y1="170" x2="112" y2="170" stroke="#222" marker-end="url(#a)"/>
+<text x="97" y="144" text-anchor="middle" font-size="10">HTTP</text>
+
+<rect x="226" y="60" width="104" height="48" fill="#fff" stroke="#222"/>
+<text x="278" y="80" text-anchor="middle">Entrada A</text>
+<text x="278" y="96" text-anchor="middle" font-size="10">zona 1a · t3.small</text>
+<rect x="226" y="232" width="104" height="48" fill="#fff" stroke="#222"/>
+<text x="278" y="252" text-anchor="middle">Entrada B</text>
+<text x="278" y="268" text-anchor="middle" font-size="10">zona 1b · t3.small</text>
+<line x1="194" y1="162" x2="226" y2="90" stroke="#222" marker-end="url(#a)"/>
+<line x1="194" y1="178" x2="226" y2="256" stroke="#222" marker-end="url(#a)"/>
+<text x="198" y="124" text-anchor="end" font-size="10">HTTP 8080</text>
+
+<rect x="400" y="130" width="130" height="80" fill="#eee" stroke="#222"/>
+<text x="465" y="150" text-anchor="middle">Amazon SQS</text>
+<text x="465" y="168" text-anchor="middle" font-size="11">fila de jobs (+ DLQ)</text>
+<text x="465" y="186" text-anchor="middle" font-size="11">fila de eventos</text>
+<text x="465" y="202" text-anchor="middle" font-size="10">várias zonas</text>
+<line x1="330" y1="84" x2="400" y2="145" stroke="#222" marker-end="url(#a)"/>
+<line x1="400" y1="196" x2="330" y2="256" stroke="#222" marker-end="url(#a)"/>
+<text x="338" y="112" font-size="10">HTTPS: job</text>
+<text x="336" y="238" font-size="10">HTTPS: evento</text>
+
+<rect x="226" y="330" width="104" height="48" fill="#fff" stroke="#222"/>
+<text x="278" y="350" text-anchor="middle">DynamoDB</text>
+<text x="278" y="366" text-anchor="middle" font-size="10">submissoes (3 zonas)</text>
+<line x1="278" y1="280" x2="278" y2="330" stroke="#222" marker-end="url(#a)"/>
+<text x="284" y="310" font-size="10">HTTPS</text>
+
+<rect x="226" y="6" width="104" height="36" fill="#fff" stroke="#222"/>
+<text x="278" y="22" text-anchor="middle">Amazon S3</text>
+<text x="278" y="35" text-anchor="middle" font-size="10">código e casos (3 zonas)</text>
+<line x1="278" y1="60" x2="278" y2="42" stroke="#222" marker-end="url(#a)"/>
+
+<rect x="598" y="60" width="152" height="48" fill="#fff" stroke="#222"/>
+<text x="674" y="80" text-anchor="middle">Trabalho A</text>
+<text x="674" y="96" text-anchor="middle" font-size="10">zona 1a · t3.medium</text>
+<rect x="598" y="232" width="152" height="48" fill="#fff" stroke="#222"/>
+<text x="674" y="252" text-anchor="middle">Trabalho B</text>
+<text x="674" y="268" text-anchor="middle" font-size="10">zona 1b · t3.medium</text>
+<line x1="530" y1="145" x2="598" y2="84" stroke="#222" marker-end="url(#a)"/>
+<line x1="530" y1="195" x2="598" y2="252" stroke="#222" marker-end="url(#a)"/>
+<text x="465" y="108" text-anchor="middle" font-size="10">HTTPS (long polling)</text>
+<line x1="598" y1="268" x2="530" y2="205" stroke="#222" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="550" y="218" font-size="10">HTTPS: evento</text>
+
+<rect x="440" y="330" width="130" height="48" fill="#fff" stroke="#222"/>
+<text x="505" y="350" text-anchor="middle">DynamoDB</text>
+<text x="505" y="366" text-anchor="middle" font-size="10">resultados (3 zonas)</text>
+<path d="M674 280 L674 354 L570 354" fill="none" stroke="#222" marker-end="url(#a)"/>
+<text x="680" y="320" font-size="10">HTTPS</text>
+<path d="M750 84 L756 84 L756 20 L330 20" fill="none" stroke="#222" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="560" y="14" font-size="10">HTTPS: leitura do código (S3)</text>
+</svg>
